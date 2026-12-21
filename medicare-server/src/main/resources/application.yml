@@ -1,0 +1,175 @@
+server:
+  port: 8080
+  tomcat:
+    threads:
+      max: 200
+      min-spare: 20
+    accept-count: 100
+    connection-timeout: 20000
+  servlet:
+    session:
+      # 会话 30 分钟过期；Cookie 由 ADR-003 约束
+      timeout: 30m
+      cookie:
+        http-only: true
+        same-site: lax
+        # 仅在 TLS 已启用时加 Secure（ADR-003 B14）：纯 HTTP 下 Secure=true 会导致登录 Cookie 不被发送
+        secure: ${TLS_ENABLED:false}
+  error:
+    # 兜底错误页也不泄漏异常消息与堆栈
+    include-message: never
+    include-stacktrace: never
+    whitelabel:
+      enabled: false
+
+spring:
+  autoconfigure:
+    # 认证走自定义会话过滤器（platform.security），不需要 Boot 生成的默认内存用户
+    exclude:
+      - org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
+
+  config:
+    import:
+      - optional:file:./application-secret.yml
+      - optional:file:./medicare-server/application-secret.yml
+
+  datasource:
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:medicare}?useSSL=false&serverTimezone=Asia/Shanghai&characterEncoding=UTF-8&allowPublicKeyRetrieval=true
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:a123456.}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 50
+      minimum-idle: 10
+      idle-timeout: 300000
+      connection-timeout: 10000
+      max-lifetime: 1800000
+
+  jpa:
+    hibernate:
+      # 应用侧永不建表/改表：schema 由 Flyway 迁移（db-migrate 容器）负责，启动只做校验
+      ddl-auto: validate
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: false
+        dialect: org.hibernate.dialect.MySQLDialect
+        # DATETIME(3) 一律按 UTC 读写；「今天」的换算交给注入的 Clock + Asia/Shanghai
+        jdbc:
+          time_zone: UTC
+
+  # 迁移由 db-migrate 容器执行（ADR-004）；应用进程只校验、不迁移
+  flyway:
+    enabled: false
+    locations: classpath:db/migration
+    validate-on-migrate: true
+    clean-disabled: true
+
+  jackson:
+    deserialization:
+      # 严格 JSON：未知字段直接 400，杜绝「客户端传什么就存什么」
+      fail-on-unknown-properties: true
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DATABASE:0}
+      timeout: 3s
+      lettuce:
+        pool:
+          max-active: 32
+          max-idle: 16
+          min-idle: 4
+          max-wait: 2s
+
+  session:
+    store-type: redis
+    timeout: 30m
+    redis:
+      namespace: medicare:session
+
+  cache:
+    type: redis
+
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 10MB
+
+logging:
+  # traceId 由 TraceIdFilter 写入 MDC，日志里必须可见（缺失时输出空串）
+  pattern:
+    level: "%5p [%X{traceId:-}]"
+  level:
+    root: INFO
+    com.medicare: INFO
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+    enabled: true
+  swagger-ui:
+    path: /swagger-ui.html
+    enabled: true
+    tags-sorter: alpha
+    operations-sorter: alpha
+  # 分层重构后 controller 分散在 feature 包中（masterdata/api、clinical/api…）
+  packages-to-scan: com.medicare
+
+ai:
+  # 外发总开关（S6/ADR-007）：默认 false = 运行期零外呼，降级为本地关键词检索；
+  # 需要真实模型时显式设置 AI_EXTERNAL_ENABLED=true（并与 compose/.env.example 保持一致）。
+  external:
+    enabled: ${AI_EXTERNAL_ENABLED:false}
+  provider: ${AI_PROVIDER:bailian}
+  api-key: ${AI_API_KEY:}
+  model: ${AI_MODEL:deepseek-v4-flash}
+  embedding-model: ${AI_EMBEDDING_MODEL:text-embedding-v4}
+  embedding-url: ${AI_EMBEDDING_URL:}
+  base-url: ${AI_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
+  timeout: ${AI_TIMEOUT:20s}
+  enable-thinking: ${AI_ENABLE_THINKING:false}
+  reminders:
+    enabled: ${AI_REMINDERS_ENABLED:true}
+    refresh-ms: ${AI_REMINDERS_REFRESH_MS:600000}
+    initial-delay-ms: ${AI_REMINDERS_INITIAL_DELAY_MS:60000}
+  executor:
+    generation-core-size: ${AI_GENERATION_CORE_SIZE:4}
+    generation-max-size: ${AI_GENERATION_MAX_SIZE:12}
+    retrieval-core-size: ${AI_RETRIEVAL_CORE_SIZE:4}
+    retrieval-max-size: ${AI_RETRIEVAL_MAX_SIZE:12}
+    queue-capacity: ${AI_EXECUTOR_QUEUE_CAPACITY:100}
+    retrieval-min-parallel-chunks: ${AI_RETRIEVAL_MIN_PARALLEL_CHUNKS:32}
+    vector-core-size: ${AI_EXECUTOR_VECTOR_CORE_SIZE:4}
+    vector-max-size: ${AI_EXECUTOR_VECTOR_MAX_SIZE:8}
+  rerank:
+    enabled: ${AI_RERANK_ENABLED:false}
+    url: ${AI_RERANK_URL:}
+    model: ${AI_RERANK_MODEL:qwen3.7-text-rerank}
+    top-n: ${AI_RERANK_TOP_N:0}
+    timeout: ${AI_RERANK_TIMEOUT:8s}
+  vector:
+    enabled: ${AI_VECTOR_ENABLED:true}
+    store: ${AI_VECTOR_STORE:qdrant}
+    host: ${AI_VECTOR_HOST:localhost}
+    port: ${AI_VECTOR_PORT:6334}
+    use-tls: ${AI_VECTOR_USE_TLS:false}
+    collection: ${AI_VECTOR_COLLECTION:medicare_knowledge}
+    dimension: ${AI_VECTOR_DIMENSION:1024}
+    distance: ${AI_VECTOR_DISTANCE:cosine}
+
+# 幂等键清理（每日 03:30 删除 expires_at < now 的记录；默认开，测试/本地可关闭）
+medicare:
+  idempotency:
+    cleanup-enabled: ${MEDICARE_IDEMPOTENCY_CLEANUP_ENABLED:true}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never

@@ -1,0 +1,15 @@
+# local profile —— 仅本机人工调试使用（show-sql / debug 只允许出现在这里）
+spring:
+  jpa:
+    show-sql: true
+    properties:
+      hibernate:
+        format_sql: true
+  flyway:
+    # 与 app 一致：迁移由 db-migrate 容器执行，本进程不迁移
+    enabled: false
+
+logging:
+  level:
+    com.medicare: debug
+    org.hibernate.SQL: debug

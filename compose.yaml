@@ -1,0 +1,314 @@
+# =============================================================================
+# MediCare — Docker Compose stack (Compose v2)
+#
+#   * Start everything with ./scripts/docker-start.sh (or inspect the commands inside).
+#   * No container_name here; container names follow ${COMPOSE_PROJECT_NAME}-<service>-<idx>.
+#   * Host ports bind to 127.0.0.1 only.
+#   * Database passwords are generated into .env by scripts/docker-start.sh and are never
+#     committed. The Flyway MySQL driver is downloaded to .data/drivers/ by the same script.
+#   * Profiles: infra/dev for data services, app for the full application stack.
+# =============================================================================
+
+services:
+  # ---------------------------------------------------------------------------
+  # MySQL 8.4 —— utf8mb4 + 固定 +08:00（与 ClinicClock 的 Asia/Shanghai 一致）
+  # MYSQL_ROOT_HOST=% 是为了让 db-init-accounts（A3，独立容器）能以 root 建账号；
+  # 运行时业务账号 medicare_app 只有 DML 权限，见设计 §6.1。
+  # 注意：8.0 的数据卷不能原地升级到 8.4，升级路径是 mysqldump → 删卷 → 初始化 → 导入。
+  # ---------------------------------------------------------------------------
+  mysql:
+    image: ${MYSQL_IMAGE:-mysql:8.4}
+    profiles: [infra, dev, app, ci]
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-time-zone=+08:00
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?缺少 MYSQL_ROOT_PASSWORD：先运行 ./scripts/docker-start.sh}
+      MYSQL_ROOT_HOST: ${MYSQL_ROOT_HOST:-%}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-medicare}
+      TZ: ${TZ:-Asia/Shanghai}
+    ports:
+      - "127.0.0.1:${MYSQL_HOST_PORT:-13306}:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  # ---------------------------------------------------------------------------
+  # Valkey 8 —— Redis 协议兼容（spring.session / spring.cache）
+  # 上限 256 MB + allkeys-lru：开发机内存优先，绝不 OOM 撑爆 VM。
+  # ---------------------------------------------------------------------------
+  valkey:
+    image: ${VALKEY_IMAGE:-valkey/valkey:8-alpine}
+    profiles: [infra, dev, app, ci]
+    restart: unless-stopped
+    command:
+      - valkey-server
+      - --appendonly
+      - "yes"
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - allkeys-lru
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+    ports:
+      - "127.0.0.1:${VALKEY_HOST_PORT:-16379}:6379"
+    volumes:
+      - valkey_data:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  # ---------------------------------------------------------------------------
+  # Qdrant —— 向量库（HTTP 16333 / gRPC 16334）
+  # healthcheck 走 /healthz（容器内 bash /dev/tcp，镜像为 debian-slim，自带 bash）。
+  # collection 维度/距离校验在应用侧（F3 端口），这里只负责"活着"。
+  # ---------------------------------------------------------------------------
+  qdrant:
+    image: ${QDRANT_IMAGE:-qdrant/qdrant:v1.15.5}
+    profiles: [infra, dev, app, ci]
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+    ports:
+      - "127.0.0.1:${QDRANT_HTTP_PORT:-16333}:6333"
+      - "127.0.0.1:${QDRANT_GRPC_PORT:-16334}:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - "bash -c 'exec 3<>/dev/tcp/127.0.0.1/6333 && printf \"GET /healthz HTTP/1.1\\r\\nHost: 127.0.0.1\\r\\nConnection: close\\r\\n\\r\\n\" >&3 && grep -q \"healthz check passed\" <&3'"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  # ---------------------------------------------------------------------------
+  # Adminer —— 只读宿主的数据库浏览器；loopback 绑定即当前的安全缓解（无认证）。
+  # 只在 infra/dev 里出现：交付形态不该暴露它。
+  # ---------------------------------------------------------------------------
+  adminer:
+    image: ${ADMINER_IMAGE:-adminer:4}
+    profiles: [infra, dev]
+    restart: unless-stopped
+    environment:
+      ADMINER_DEFAULT_SERVER: mysql
+      TZ: ${TZ:-Asia/Shanghai}
+    ports:
+      - "127.0.0.1:${ADMINER_HOST_PORT:-18081}:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8080/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  # ---------------------------------------------------------------------------
+  # db-init-accounts —— 一次性建库账号（迁移账号 medicare_migrate + 运行账号 medicare_app）
+  #
+  # 为什么需要它：空库（reset --db 之后）只有 root，db-migrate 若先跑会因
+  # 'medicare_migrate' 不存在而失败；账号必须先于迁移存在。
+  # 幂等：scripts/sql/01_accounts.sql 使用 CREATE USER IF NOT EXISTS + ALTER USER
+  # 收敛到 .env 里的当前密码，因此每次 up 重跑都安全。
+  # 放在 infra/dev/app/ci 四个 profile：只要 db-migrate 在，就一定有账号。
+  # 密码通过环境变量注入（compose 插值），不写在命令行/镜像里。
+  # ---------------------------------------------------------------------------
+  db-init-accounts:
+    image: ${MYSQL_IMAGE:-mysql:8.4}
+    profiles: [infra, dev, app, ci]
+    restart: "no"
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?缺少 MYSQL_ROOT_PASSWORD：先运行 ./scripts/docker-start.sh}
+      MYSQL_APP_PASSWORD: ${MYSQL_APP_PASSWORD:?缺少 MYSQL_APP_PASSWORD：先运行 ./scripts/docker-start.sh}
+      MYSQL_MIGRATE_PASSWORD: ${MYSQL_MIGRATE_PASSWORD:?缺少 MYSQL_MIGRATE_PASSWORD：先运行 ./scripts/docker-start.sh}
+    volumes:
+      - ./scripts/sql:/init:ro
+    entrypoint: ["/bin/sh", "-ec"]
+    # 用会话变量注入密码，再执行 01_accounts.sql（脚本本身用 PREPARE 建账号）。
+    # 01_accounts.sql 末尾的 REVOKE 在空库上是 no-op（REVOKE IF EXISTS 对不存在的表不报错），
+    # 因此“先建账号、后跑迁移”的顺序是安全的。
+    command:
+      - |
+        {
+          printf "SET @app_password='%s';\n" "$$MYSQL_APP_PASSWORD"
+          printf "SET @migrate_password='%s';\n" "$$MYSQL_MIGRATE_PASSWORD"
+          cat /init/01_accounts.sql
+        } | mysql -h mysql -uroot -p"$$MYSQL_ROOT_PASSWORD"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  # ---------------------------------------------------------------------------
+  # db-migrate —— 一次性 Flyway 迁移（ADR-004：应用进程只 validate，不迁移）
+  #
+  # * 版本与 pom 的 flyway-core 一致（9.22.3），schema_history 格式完全兼容；
+  # * 密码走 FLYWAY_PASSWORD 环境变量，不出现在命令行 / ps；
+  # * 官方 flyway 镜像不内置 MySQL JDBC 驱动（GPL 单独分发），由
+  #   scripts/docker-start.sh downloads mysql-connector-j into .data/drivers/ first;
+  #   compose mounts it read-only and passes it through CLASSPATH. Run the script rather than
+  #   a bare docker compose up on a fresh clone, or the driver file will be missing.
+  # * 迁移文件只读挂载，容器永远不会改仓库内容。
+  # ---------------------------------------------------------------------------
+  db-migrate:
+    image: flyway/flyway:9.22.3
+    profiles: [infra, dev, app, ci]
+    restart: "no"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      FLYWAY_URL: 'jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-medicare}?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true'
+      FLYWAY_USER: medicare_migrate
+      FLYWAY_PASSWORD: ${MYSQL_MIGRATE_PASSWORD:?缺少 MYSQL_MIGRATE_PASSWORD：先运行 ./scripts/docker-start.sh}
+      FLYWAY_CONNECT_RETRIES: "60"
+      # 官方镜像的启动脚本会把 $CLASSPATH 拼到 flyway 的 classpath 前面
+      CLASSPATH: /flyway/drivers/mysql-connector-j.jar
+    command: ["-locations=filesystem:/flyway/sql", "migrate"]
+    volumes:
+      - ./medicare-server/src/main/resources/db/migration:/flyway/sql:ro
+      - ./.data/drivers/mysql-connector-j-8.3.0.jar:/flyway/drivers/mysql-connector-j.jar:ro
+    depends_on:
+      mysql:
+        condition: service_healthy
+      db-init-accounts:
+        condition: service_completed_successfully
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  # ---------------------------------------------------------------------------
+  # 前端（app profile）：nginx 同源托管 SPA + 反代 /api
+  # 因为与后端同源，前端不需要 CORS，Cookie 也是同站 —— 这是"单源部署"的关键
+  # ---------------------------------------------------------------------------
+  web:
+    build:
+      context: ./medicare-web
+      target: runtime
+    profiles: [app, ci]
+    ports:
+      - "127.0.0.1:${MEDICARE_GATEWAY_PORT:-18000}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/healthz | grep -q ok"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  # ---------------------------------------------------------------------------
+  # 应用（app/ci profile）：多阶段构建，运行期非 root + 只读根文件系统
+  # ---------------------------------------------------------------------------
+  backend:
+    build:
+      context: ./medicare-server
+      target: runtime
+    profiles: [app, ci]
+    environment:
+      TZ: Asia/Shanghai
+      SERVER_PORT: 8080
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_NAME: ${MYSQL_DATABASE:-medicare}
+      DB_USERNAME: ${DB_USERNAME:-medicare_app}
+      DB_PASSWORD: ${MYSQL_APP_PASSWORD:?run scripts/docker-start.sh}
+      REDIS_HOST: valkey
+      REDIS_PORT: "6379"
+      AI_VECTOR_HOST: qdrant
+      AI_VECTOR_PORT: "6334"
+      # 模型服务：密钥只从本地 .env 注入，绝不写进仓库
+      AI_PROVIDER: ${AI_PROVIDER:-bailian-maas}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_BASE_URL: ${AI_BASE_URL:-}
+      # 外发开关（S6/ADR-007）：默认 false = 运行期零外呼，本地关键词检索；需要真实模型时显式置 true
+      AI_EXTERNAL_ENABLED: ${AI_EXTERNAL_ENABLED:-false}
+      AI_MODEL: ${AI_MODEL:-deepseek-v4.1-flash-1214}
+      AI_ENABLE_THINKING: ${AI_ENABLE_THINKING:-false}
+      AI_TIMEOUT: ${AI_TIMEOUT:-60s}
+      AI_EMBEDDING_MODEL: ${AI_EMBEDDING_MODEL:-text-embedding-v4}
+      AI_EMBEDDING_URL: ${AI_EMBEDDING_URL:-}
+      AI_RERANK_ENABLED: ${AI_RERANK_ENABLED:-false}
+      AI_RERANK_MODEL: ${AI_RERANK_MODEL:-qwen3.7-text-rerank}
+      AI_RERANK_URL: ${AI_RERANK_URL:-}
+      TLS_ENABLED: "false"
+      SPRING_PROFILES_ACTIVE: prod
+    ports:
+      - "127.0.0.1:${MEDICARE_BACKEND_PORT:-18080}:8080"
+    volumes:
+      - ./systemRAGFiles:/app/systemRAGFiles   # 开发期可写（上传文档会落盘）；生产换只读卷
+      - medicare_system_uploads:/app/system-uploads:rw  # 系统文档上传目录（与内嵌目录同名）
+      - medicare_uploads:/app/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    depends_on:
+      # 迁移必须成功完成，否则 ddl-auto=validate 会先于 schema 启动而失败。
+      # compose 只在 app/ci profile 下生效（其他 profile 不启动 backend）。
+      db-migrate:
+        condition: service_completed_successfully
+      mysql:
+        condition: service_healthy
+      valkey:
+        condition: service_started
+      qdrant:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 60s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+# -----------------------------------------------------------------------------
+# 命名卷：短名 + 项目前缀（medicare-dev_<name>），不写 driver: local（默认即可）
+# -----------------------------------------------------------------------------
+# 分卷：<主名>_<用途>。主名默认 MediCare，可用 MEDICARE_VOLUME_PREFIX 覆盖
+volumes:
+  mysql_data:
+    name: ${MEDICARE_VOLUME_PREFIX:-MediCare}_mysql_data
+  valkey_data:
+    name: ${MEDICARE_VOLUME_PREFIX:-MediCare}_valkey_data
+  qdrant_data:
+    name: ${MEDICARE_VOLUME_PREFIX:-MediCare}_qdrant_data
+  medicare_uploads:
+    name: ${MEDICARE_VOLUME_PREFIX:-MediCare}_uploads
+  medicare_system_uploads:
+    name: ${MEDICARE_VOLUME_PREFIX:-MediCare}_system_uploads
+
+networks:
+  default:
+    name: ${MEDICARE_VOLUME_PREFIX:-MediCare}_net

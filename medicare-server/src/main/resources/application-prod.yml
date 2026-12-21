@@ -1,0 +1,18 @@
+# prod profile —— 生产默认：INFO 日志、无 SQL 输出、应用侧不迁移
+spring:
+  jpa:
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: false
+  flyway:
+    enabled: false
+
+logging:
+  level:
+    root: INFO
+    com.medicare: INFO
+    org.hibernate.SQL: INFO
+
+# 注意：生产环境必须显式设置 TLS_ENABLED=true，会话 Cookie 才会带上 Secure（ADR-003）；
+# 未设置时沿用 application.yml 的 `${TLS_ENABLED:false}`，即「非生产传输配置」，需在健康检查/启动日志中标注。

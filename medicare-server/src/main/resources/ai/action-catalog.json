@@ -1,0 +1,1482 @@
+{
+  "version": 3,
+  "description": "MediCare AI 可执行操作目录。AI 只能选择本文件中且与当前用户角色匹配的动作；新增动作 = 加一条 JSON + 一个执行分支。字段与权限必须与后端 @PreAuthorize 保持一致。",
+  "actions": [
+    {
+      "id": "medicine.query",
+      "domain": "pharmacy",
+      "title": "查询药品",
+      "intent": "QUERY",
+      "description": "按药品名称、规格、拼音码查询药品档案、现有规格、库存、零售价与最近入库时间；用于确认某个药品或规格是否存在。",
+      "aliases": [
+        "查询药品",
+        "查药品",
+        "药品查询",
+        "药品信息",
+        "药品规格",
+        "规格查询",
+        "库存查询",
+        "有没有这个药"
+      ],
+      "keywords": [
+        "药品",
+        "药",
+        "规格",
+        "库存",
+        "有没有",
+        "是否有",
+        "查询",
+        "查一下",
+        "看看",
+        "是什么",
+        "多少"
+      ],
+      "requiredRoles": [
+        "admin",
+        "doctor",
+        "pharmacist"
+      ],
+      "targetRoute": "/pharmacy",
+      "riskLevel": "LOW",
+      "params": [
+        {
+          "name": "medicineName",
+          "label": "药品名称",
+          "type": "string",
+          "required": true,
+          "description": "药品通用名或商品名",
+          "synonyms": [
+            "药名",
+            "药品",
+            "药"
+          ]
+        },
+        {
+          "name": "spec",
+          "label": "规格",
+          "type": "string",
+          "required": false,
+          "description": "如 0.6g*24片",
+          "synonyms": [
+            "规格",
+            "包装规格"
+          ]
+        }
+      ],
+      "examples": [
+        "碳酸钙D3片的规格为0.6g*24片",
+        "查一下阿莫西林胶囊有没有0.25g*24粒",
+        "碳酸钙D3片有哪些规格"
+      ]
+    },
+    {
+      "id": "medicine.low_stock",
+      "domain": "pharmacy",
+      "title": "查询库存预警",
+      "intent": "QUERY",
+      "description": "查询库存低于或等于安全库存的药品清单。",
+      "aliases": [
+        "库存预警",
+        "低库存",
+        "缺货",
+        "补货提醒",
+        "安全库存预警"
+      ],
+      "keywords": [
+        "库存",
+        "预警",
+        "低库存",
+        "缺货",
+        "补货",
+        "安全库存"
+      ],
+      "requiredRoles": [
+        "admin",
+        "doctor",
+        "pharmacist"
+      ],
+      "targetRoute": "/pharmacy",
+      "riskLevel": "LOW",
+      "params": [
+        {
+          "name": "limit",
+          "label": "数量",
+          "type": "integer",
+          "required": false,
+          "description": "最多显示多少条，默认 10"
+        }
+      ],
+      "examples": [
+        "哪些药品库存不足",
+        "查一下库存预警"
+      ]
+    },
+    {
+      "id": "medicine.inventory_logs",
+      "domain": "pharmacy",
+      "title": "查询库存流水",
+      "intent": "QUERY",
+      "description": "查询药品入库/出库流水，包含入库时间、类型、数量、批号、有效期、操作人；可按药品名称过滤。",
+      "aliases": [
+        "库存流水",
+        "出入库记录",
+        "入库记录",
+        "出库记录",
+        "药品流水"
+      ],
+      "keywords": [
+        "库存",
+        "流水",
+        "出入库",
+        "入库记录",
+        "出库记录",
+        "入库时间",
+        "批号"
+      ],
+      "requiredRoles": [
+        "admin",
+        "pharmacist"
+      ],
+      "targetRoute": "/pharmacy",
+      "riskLevel": "LOW",
+      "params": [
+        {
+          "name": "medicineName",
+          "label": "药品名称",
+          "type": "string",
+          "required": false,
+          "description": "为空表示查询全部药品最近流水"
+        },
+        {
+          "name": "limit",
+          "label": "数量",
+          "type": "integer",
+          "required": false,
+          "description": "最多显示多少条，默认 10"
+        }
+      ],
+      "examples": [
+        "查一下碳酸钙D3片的入库流水",
+        "最近的药品出入库记录"
+      ]
+    },
+    {
+      "id": "medicine.create",
+      "domain": "pharmacy",
+      "title": "新增药品",
+      "intent": "ACTION",
+      "description": "新增药品档案（不直接写库存，库存必须通过入库动作产生流水）。名称+规格唯一。",
+      "aliases": [
+        "新增药品",
+        "添加药品",
+        "新建药品",
+        "录入药品",
+        "加一个药"
+      ],
+      "keywords": [
+        "新增",
+        "添加",
+        "新建",
+        "录入",
+        "药品"
+      ],
+      "requiredRoles": [
+        "admin",
+        "pharmacist"
+      ],
+      "targetRoute": "/pharmacy",
+      "riskLevel": "MEDIUM",
+      "params": [
+        {
+          "name": "name",
+          "label": "药品名称",
+          "type": "string",
+          "required": true,
+          "synonyms": [
+            "药名",
+            "药品"
+          ]
+        },
+        {
+          "name": "spec",
+          "label": "规格",
+          "type": "string",
+          "required": false,
+          "description": "如 0.6g*24片"
+        },
+        {
+          "name": "unit",
+          "label": "单位",
+          "type": "string",
+          "required": false,
+          "description": "盒/瓶/支/袋，默认盒"
+        },
+        {
+          "name": "price",
+          "label": "零售价",
+          "type": "decimal",
+          "required": false
+        },
+        {
+          "name": "safetyStock",
+          "label": "安全库存",
+          "type": "integer",
+          "required": false
+        },
+        {
+          "name": "pinyinCode",
+          "label": "拼音码",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "manufacturer",
+          "label": "生产厂家",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "examples": [
+        "新增药品碳酸钙D3片，规格0.6g*24片，零售价18.5元"
+      ]
+    },
+    {
+      "id": "medicine.create_and_stock_in",
+      "domain": "pharmacy",
+      "title": "新增药品并入库",
+      "intent": "ACTION",
+      "description": "一次完成新增药品档案与首次入库，写入库存流水；用于库存里完全没有该药品时。",
+      "aliases": [
+        "新增并入库",
+        "添加并入库",
+        "新建药品并入库",
+        "首次入库"
+      ],
+      "keywords": [
+        "新增",
+        "添加",
+        "入库",
+        "药品",
+        "首次"
+      ],
+      "requiredRoles": [
+        "admin",
+        "pharmacist"
+      ],
+      "targetRoute": "/pharmacy",
+      "riskLevel": "MEDIUM",
+      "params": [
+        {
+          "name": "name",
+          "label": "药品名称",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "spec",
+          "label": "规格",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "unit",
+          "label": "单位",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "quantity",
+          "label": "入库数量",
+          "type": "integer",
+          "required": true
+        },
+        {
+          "name": "price",
+          "label": "零售价",
+          "type": "decimal",
+          "required": false
+        },
+        {
+          "name": "safetyStock",
+          "label": "安全库存",
+          "type": "integer",
+          "required": false
+        },
+        {
+          "name": "manufacturer",
+          "label": "生产厂家",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "examples": [
+        "新增药品碳酸钙D3片0.6g*24片并入库20盒"
+      ]
+    },
+    {
+      "id": "medicine.update",
+      "domain": "pharmacy",
+      "title": "修改药品信息",
+      "intent": "ACTION",
+      "description": "修改已存在药品的规格、单位、零售价、安全库存、拼音码、厂家或启停状态。只修改用户明确给出的字段。",
+      "aliases": [
+        "修改药品",
+        "更新药品",
+        "改规格",
+        "修改规格",
+        "规格改为",
+        "补充规格",
+        "设置规格",
+        "调整价格",
+        "改价格",
+        "修改厂家"
+      ],
+      "keywords": [
+        "修改",
+        "改",
+        "更新",
+        "设置",
+        "补充",
+        "调整",
+        "规格",
+        "价格",
+        "零售价",
+        "厂家",
+        "拼音码",
+        "安全库存"
+      ],
+      "requiredRoles": [
+        "admin",
+        "pharmacist"
+      ],
+      "targetRoute": "/pharmacy",
+      "riskLevel": "MEDIUM",
+      "params": [
+        {
+          "name": "medicineName",
+          "label": "药品名称",
+          "type": "string",
+          "required": true,
+          "synonyms": [
+            "药名",
+            "药品"
+          ]
+        },
+        {
+          "name": "medicineId",
+          "label": "目标药品",
+          "type": "integer",
+          "required": false,
+          "description": "同名多规格时由用户选择具体记录"
+        },
+        {
+          "name": "spec",
+          "label": "规格",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "unit",
+          "label": "单位",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "price",
+          "label": "零售价",
+          "type": "decimal",
+          "required": false
+        },
+        {
+          "name": "safetyStock",
+          "label": "安全库存",
+          "type": "integer",
+          "required": false
+        },
+        {
+          "name": "pinyinCode",
+          "label": "拼音码",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "manufacturer",
+          "label": "生产厂家",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "status",
+          "label": "状态",
+          "type": "enum",
+          "required": false,
+          "options": [
+            {
+              "value": "1",
+              "label": "启用"
+            },
+            {
+              "value": "0",
+              "label": "停用"
+            }
+          ]
+        }
+      ],
+      "examples": [
+        "帮我给碳酸钙D3片的规格修改为0.6g*24片",
+        "把阿莫西林胶囊的零售价改成20元"
+      ]
+    },
+    {
+      "id": "medicine.delete",
+      "domain": "pharmacy",
+      "title": "删除药品",
+      "intent": "ACTION",
+      "description": "删除药品档案；有处方引用时会被数据库约束拒绝。仅管理员可执行。",
+      "aliases": [
+        "删除药品",
+        "删掉药品",
+        "移除药品"
+      ],
+      "keywords": [
+        "删除",
+        "删掉",
+        "移除",
+        "药品"
+      ],
+      "requiredRoles": [
+        "admin"
+      ],
+      "targetRoute": "/pharmacy",
+      "riskLevel": "HIGH",
+      "params": [
+        {
+          "name": "medicineName",
+          "label": "药品名称",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "medicineId",
+          "label": "目标药品",
+          "type": "integer",
+          "required": false
+        }
+      ],
+      "examples": [
+        "删除药品碳酸钙D3片"
+      ]
+    },
+    {
+      "id": "medicine.stock.in",
+      "domain": "pharmacy",
+      "title": "药品入库",
+      "intent": "ACTION",
+      "description": "为已有药品办理采购入库，增加库存并写库存流水与最近入库时间。",
+      "aliases": [
+        "药品入库",
+        "入库",
+        "补货",
+        "添加库存",
+        "增加库存",
+        "采购入库"
+      ],
+      "keywords": [
+        "入库",
+        "补货",
+        "进货",
+        "增加库存",
+        "添加库存",
+        "药品"
+      ],
+      "requiredRoles": [
+        "admin",
+        "pharmacist"
+      ],
+      "targetRoute": "/pharmacy",
+      "riskLevel": "MEDIUM",
+      "params": [
+        {
+          "name": "medicineName",
+          "label": "药品名称",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "medicineId",
+          "label": "目标药品",
+          "type": "integer",
+          "required": false
+        },
+        {
+          "name": "quantity",
+          "label": "入库数量",
+          "type": "integer",
+          "required": true
+        },
+        {
+          "name": "unit",
+          "label": "单位",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "batchNo",
+          "label": "批号",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "expiryDate",
+          "label": "有效期",
+          "type": "date",
+          "required": false
+        },
+        {
+          "name": "remark",
+          "label": "备注",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "examples": [
+        "添加阿莫西林胶囊*20盒",
+        "给碳酸钙D3片入库10盒"
+      ]
+    },
+    {
+      "id": "medicine.stock.out",
+      "domain": "pharmacy",
+      "title": "药品出库",
+      "intent": "ACTION",
+      "description": "为已有药品办理出库，安全扣减库存并写库存流水。",
+      "aliases": [
+        "药品出库",
+        "出库",
+        "扣减库存",
+        "减少库存",
+        "领用"
+      ],
+      "keywords": [
+        "出库",
+        "扣减",
+        "减少库存",
+        "领用",
+        "药品"
+      ],
+      "requiredRoles": [
+        "admin",
+        "pharmacist"
+      ],
+      "targetRoute": "/pharmacy",
+      "riskLevel": "MEDIUM",
+      "params": [
+        {
+          "name": "medicineName",
+          "label": "药品名称",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "medicineId",
+          "label": "目标药品",
+          "type": "integer",
+          "required": false
+        },
+        {
+          "name": "quantity",
+          "label": "出库数量",
+          "type": "integer",
+          "required": true
+        },
+        {
+          "name": "unit",
+          "label": "单位",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "remark",
+          "label": "备注",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "examples": [
+        "把头孢克肟分散片出库2盒"
+      ]
+    },
+    {
+      "id": "patient.query",
+      "domain": "clinical",
+      "title": "查询患者",
+      "intent": "QUERY",
+      "description": "按姓名/身份证号/手机号查询患者档案。",
+      "aliases": [
+        "查询患者",
+        "查患者",
+        "患者信息",
+        "病人信息",
+        "找患者"
+      ],
+      "keywords": [
+        "患者",
+        "病人",
+        "查询",
+        "查",
+        "信息",
+        "身份证",
+        "手机号"
+      ],
+      "requiredRoles": [
+        "admin",
+        "doctor",
+        "pharmacist"
+      ],
+      "targetRoute": "/patients",
+      "riskLevel": "LOW",
+      "params": [
+        {
+          "name": "keyword",
+          "label": "患者关键字",
+          "type": "string",
+          "required": true,
+          "description": "姓名/身份证号/手机号",
+          "synonyms": [
+            "患者姓名",
+            "姓名",
+            "身份证",
+            "手机号"
+          ]
+        }
+      ],
+      "examples": [
+        "查一下患者孙悦的信息"
+      ]
+    },
+    {
+      "id": "patient.create",
+      "domain": "clinical",
+      "title": "新增患者",
+      "intent": "ACTION",
+      "description": "为患者建档（姓名、身份证号、性别必填）。",
+      "aliases": [
+        "新增患者",
+        "患者建档",
+        "新建患者",
+        "添加患者",
+        "建档"
+      ],
+      "keywords": [
+        "新增",
+        "添加",
+        "建档",
+        "患者",
+        "病人"
+      ],
+      "requiredRoles": [
+        "admin",
+        "doctor"
+      ],
+      "targetRoute": "/patients",
+      "riskLevel": "MEDIUM",
+      "params": [
+        {
+          "name": "name",
+          "label": "患者姓名",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "idCard",
+          "label": "身份证号",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "gender",
+          "label": "性别",
+          "type": "enum",
+          "required": true,
+          "options": [
+            {
+              "value": "1",
+              "label": "男"
+            },
+            {
+              "value": "2",
+              "label": "女"
+            }
+          ]
+        },
+        {
+          "name": "birthDate",
+          "label": "出生日期",
+          "type": "date",
+          "required": false
+        },
+        {
+          "name": "phone",
+          "label": "手机号",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "address",
+          "label": "地址",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "allergyInfo",
+          "label": "过敏史",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "examples": [
+        "新增患者张三，男，身份证110101199001011234"
+      ]
+    },
+    {
+      "id": "patient.update",
+      "domain": "clinical",
+      "title": "修改患者信息",
+      "intent": "ACTION",
+      "description": "修改已存在患者的手机号、地址、过敏史、出生日期等；按姓名或身份证定位患者。",
+      "aliases": [
+        "修改患者",
+        "更新患者",
+        "改手机号",
+        "改地址",
+        "更新过敏史"
+      ],
+      "keywords": [
+        "修改",
+        "更新",
+        "改",
+        "患者",
+        "病人",
+        "手机号",
+        "地址",
+        "过敏史"
+      ],
+      "requiredRoles": [
+        "admin",
+        "doctor"
+      ],
+      "targetRoute": "/patients",
+      "riskLevel": "MEDIUM",
+      "params": [
+        {
+          "name": "patientName",
+          "label": "患者姓名",
+          "type": "string",
+          "required": false,
+          "synonyms": [
+            "患者",
+            "姓名"
+          ]
+        },
+        {
+          "name": "patientId",
+          "label": "目标患者",
+          "type": "integer",
+          "required": false,
+          "description": "同名患者时由系统解析出的具体患者 id"
+        },
+        {
+          "name": "idCard",
+          "label": "身份证号",
+          "type": "string",
+          "required": false,
+          "description": "与患者姓名二选一即可定位"
+        },
+        {
+          "name": "gender",
+          "label": "性别",
+          "type": "enum",
+          "required": false,
+          "options": [
+            {
+              "value": "1",
+              "label": "男"
+            },
+            {
+              "value": "2",
+              "label": "女"
+            }
+          ]
+        },
+        {
+          "name": "birthDate",
+          "label": "出生日期",
+          "type": "date",
+          "required": false
+        },
+        {
+          "name": "phone",
+          "label": "手机号",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "address",
+          "label": "地址",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "allergyInfo",
+          "label": "过敏史",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "examples": [
+        "把患者孙悦的手机号改成13900000009"
+      ]
+    },
+    {
+      "id": "prescription.query",
+      "domain": "clinical",
+      "title": "查询处方",
+      "intent": "QUERY",
+      "description": "按处方 id 或患者姓名查询处方状态、金额、医生。",
+      "aliases": [
+        "查询处方",
+        "处方状态",
+        "查处方",
+        "处方信息"
+      ],
+      "keywords": [
+        "处方",
+        "查询",
+        "查",
+        "状态",
+        "金额"
+      ],
+      "requiredRoles": [
+        "admin",
+        "doctor",
+        "pharmacist"
+      ],
+      "targetRoute": "/prescriptions",
+      "riskLevel": "LOW",
+      "params": [
+        {
+          "name": "prescriptionId",
+          "label": "处方 id",
+          "type": "integer",
+          "required": false
+        },
+        {
+          "name": "patientName",
+          "label": "患者姓名",
+          "type": "string",
+          "required": false,
+          "synonyms": [
+            "患者",
+            "姓名"
+          ]
+        },
+        {
+          "name": "today",
+          "label": "仅今日",
+          "type": "boolean",
+          "required": false
+        }
+      ],
+      "examples": [
+        "查一下处方12的状态",
+        "孙悦的处方有哪些"
+      ]
+    },
+    {
+      "id": "prescription.dispense",
+      "domain": "clinical",
+      "title": "处方发药",
+      "intent": "ACTION",
+      "description": "为待取药处方办理发药，扣减库存并写流水与审计。",
+      "aliases": [
+        "处方发药",
+        "发药",
+        "取药",
+        "配药"
+      ],
+      "keywords": [
+        "处方",
+        "发药",
+        "取药",
+        "配药"
+      ],
+      "requiredRoles": [
+        "admin",
+        "pharmacist"
+      ],
+      "targetRoute": "/prescriptions",
+      "riskLevel": "MEDIUM",
+      "params": [
+        {
+          "name": "prescriptionId",
+          "label": "处方 id",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "examples": [
+        "给处方12发药"
+      ]
+    },
+    {
+      "id": "prescription.return",
+      "domain": "clinical",
+      "title": "处方退药",
+      "intent": "ACTION",
+      "description": "为已取药处方办理退药，回补库存并写退药流水与审计。",
+      "aliases": [
+        "处方退药",
+        "退药"
+      ],
+      "keywords": [
+        "处方",
+        "退药"
+      ],
+      "requiredRoles": [
+        "admin",
+        "pharmacist"
+      ],
+      "targetRoute": "/prescriptions",
+      "riskLevel": "MEDIUM",
+      "params": [
+        {
+          "name": "prescriptionId",
+          "label": "处方 id",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "examples": [
+        "处方12退药"
+      ]
+    },
+    {
+      "id": "prescription.cancel",
+      "domain": "clinical",
+      "title": "作废处方",
+      "intent": "ACTION",
+      "description": "作废未发药的处方；已取药处方不能作废。",
+      "aliases": [
+        "作废处方",
+        "取消处方",
+        "处方作废"
+      ],
+      "keywords": [
+        "处方",
+        "作废",
+        "取消"
+      ],
+      "requiredRoles": [
+        "admin",
+        "pharmacist"
+      ],
+      "targetRoute": "/prescriptions",
+      "riskLevel": "MEDIUM",
+      "params": [
+        {
+          "name": "prescriptionId",
+          "label": "处方 id",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "examples": [
+        "作废处方12"
+      ]
+    },
+    {
+      "id": "registration.query",
+      "domain": "clinical",
+      "title": "查询挂号",
+      "intent": "QUERY",
+      "description": "按日期、患者姓名、状态查询挂号记录与号序。",
+      "aliases": [
+        "查询挂号",
+        "挂号记录",
+        "查挂号",
+        "今日挂号",
+        "候诊列表"
+      ],
+      "keywords": [
+        "挂号",
+        "候诊",
+        "记录",
+        "查询",
+        "查",
+        "今天"
+      ],
+      "requiredRoles": [
+        "admin",
+        "doctor",
+        "pharmacist"
+      ],
+      "targetRoute": "/registration",
+      "riskLevel": "LOW",
+      "params": [
+        {
+          "name": "patientName",
+          "label": "患者姓名",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "date",
+          "label": "挂号日期",
+          "type": "date",
+          "required": false,
+          "description": "默认今日"
+        },
+        {
+          "name": "status",
+          "label": "状态",
+          "type": "enum",
+          "required": false,
+          "options": [
+            {
+              "value": "0",
+              "label": "候诊"
+            },
+            {
+              "value": "1",
+              "label": "就诊中"
+            },
+            {
+              "value": "2",
+              "label": "已完成"
+            },
+            {
+              "value": "3",
+              "label": "已取消"
+            }
+          ]
+        }
+      ],
+      "examples": [
+        "查一下今天的挂号记录",
+        "孙悦的挂号记录"
+      ]
+    },
+    {
+      "id": "registration.call_next",
+      "domain": "clinical",
+      "title": "叫下一位",
+      "intent": "ACTION",
+      "description": "呼叫当前候诊队列的下一位患者（医生只叫自己名下）。",
+      "aliases": [
+        "叫下一位",
+        "叫号",
+        "下一位患者",
+        "呼叫患者"
+      ],
+      "keywords": [
+        "叫号",
+        "叫",
+        "下一位",
+        "候诊",
+        "患者"
+      ],
+      "requiredRoles": [
+        "admin",
+        "doctor"
+      ],
+      "targetRoute": "/workstation",
+      "riskLevel": "LOW",
+      "params": [],
+      "examples": [
+        "帮我叫下一位患者",
+        "叫号"
+      ]
+    },
+    {
+      "id": "registration.complete",
+      "domain": "clinical",
+      "title": "完成接诊",
+      "intent": "ACTION",
+      "description": "把就诊中的挂号记录标记为已完成。",
+      "aliases": [
+        "完成接诊",
+        "完成就诊",
+        "结束就诊"
+      ],
+      "keywords": [
+        "完成",
+        "接诊",
+        "就诊",
+        "结束"
+      ],
+      "requiredRoles": [
+        "admin",
+        "doctor"
+      ],
+      "targetRoute": "/workstation",
+      "riskLevel": "MEDIUM",
+      "params": [
+        {
+          "name": "registrationId",
+          "label": "挂号 id",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "examples": [
+        "完成挂号15的接诊"
+      ]
+    },
+    {
+      "id": "registration.cancel",
+      "domain": "clinical",
+      "title": "退号",
+      "intent": "ACTION",
+      "description": "取消挂号并释放号源；仅管理员可执行。",
+      "aliases": [
+        "退号",
+        "取消挂号",
+        "取消预约"
+      ],
+      "keywords": [
+        "退号",
+        "取消",
+        "挂号",
+        "预约"
+      ],
+      "requiredRoles": [
+        "admin"
+      ],
+      "targetRoute": "/registration",
+      "riskLevel": "HIGH",
+      "params": [
+        {
+          "name": "registrationId",
+          "label": "挂号 id",
+          "type": "integer",
+          "required": true
+        }
+      ],
+      "examples": [
+        "退掉挂号15"
+      ]
+    },
+    {
+      "id": "medical_record.query",
+      "domain": "clinical",
+      "title": "查询病历",
+      "intent": "QUERY",
+      "description": "按患者姓名、诊断或病历 id 查询病历摘要。",
+      "aliases": [
+        "查询病历",
+        "查病历",
+        "病历记录",
+        "诊断记录"
+      ],
+      "keywords": [
+        "病历",
+        "诊断",
+        "主诉",
+        "查询",
+        "查"
+      ],
+      "requiredRoles": [
+        "admin",
+        "doctor",
+        "pharmacist"
+      ],
+      "targetRoute": "/medical-records",
+      "riskLevel": "LOW",
+      "params": [
+        {
+          "name": "keyword",
+          "label": "关键字",
+          "type": "string",
+          "required": false,
+          "description": "患者姓名/诊断/主诉"
+        },
+        {
+          "name": "recordId",
+          "label": "病历 id",
+          "type": "integer",
+          "required": false
+        }
+      ],
+      "examples": [
+        "查一下孙悦的病历"
+      ]
+    },
+    {
+      "id": "schedule.query",
+      "domain": "clinical",
+      "title": "查询排班号源",
+      "intent": "QUERY",
+      "description": "按日期、科室查询排班与剩余号源。",
+      "aliases": [
+        "查询排班",
+        "号源查询",
+        "剩余号源",
+        "排班记录"
+      ],
+      "keywords": [
+        "排班",
+        "号源",
+        "剩余",
+        "查询",
+        "日期",
+        "科室"
+      ],
+      "requiredRoles": [
+        "admin",
+        "doctor",
+        "pharmacist"
+      ],
+      "targetRoute": "/registration",
+      "riskLevel": "LOW",
+      "params": [
+        {
+          "name": "date",
+          "label": "日期",
+          "type": "date",
+          "required": false,
+          "description": "默认今日"
+        },
+        {
+          "name": "departmentName",
+          "label": "科室",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "examples": [
+        "今天内科还有号吗"
+      ]
+    },
+    {
+      "id": "department.query",
+      "domain": "masterdata",
+      "title": "查询科室",
+      "intent": "QUERY",
+      "description": "查询科室名称、位置、电话与启用状态。",
+      "aliases": [
+        "查询科室",
+        "科室列表",
+        "有哪些科室"
+      ],
+      "keywords": [
+        "科室",
+        "查询",
+        "列表",
+        "位置",
+        "电话"
+      ],
+      "requiredRoles": [
+        "admin",
+        "doctor",
+        "pharmacist"
+      ],
+      "targetRoute": "/basic-data",
+      "riskLevel": "LOW",
+      "params": [
+        {
+          "name": "keyword",
+          "label": "关键字",
+          "type": "string",
+          "required": false,
+          "description": "科室名称/位置/电话"
+        }
+      ],
+      "examples": [
+        "有哪些科室"
+      ]
+    },
+    {
+      "id": "doctor.query",
+      "domain": "masterdata",
+      "title": "查询医生",
+      "intent": "QUERY",
+      "description": "查询医生姓名、职称、所属科室与启用状态。",
+      "aliases": [
+        "查询医生",
+        "医生列表",
+        "有哪些医生"
+      ],
+      "keywords": [
+        "医生",
+        "大夫",
+        "查询",
+        "列表",
+        "科室",
+        "职称"
+      ],
+      "requiredRoles": [
+        "admin",
+        "doctor",
+        "pharmacist"
+      ],
+      "targetRoute": "/basic-data",
+      "riskLevel": "LOW",
+      "params": [
+        {
+          "name": "keyword",
+          "label": "关键字",
+          "type": "string",
+          "required": false,
+          "description": "医生姓名/职称/科室"
+        }
+      ],
+      "examples": [
+        "内科有哪些医生"
+      ]
+    },
+    {
+      "id": "dashboard.stats",
+      "domain": "reporting",
+      "title": "门诊概览统计",
+      "intent": "QUERY",
+      "description": "查询今日挂号数、候诊数、低库存数、待发药数等聚合统计。",
+      "aliases": [
+        "今日统计",
+        "门诊概览",
+        "今天挂号多少",
+        "今日挂号量",
+        "工作台数据"
+      ],
+      "keywords": [
+        "今天",
+        "今日",
+        "统计",
+        "挂号",
+        "候诊",
+        "库存",
+        "待发药",
+        "多少",
+        "概览"
+      ],
+      "requiredRoles": [
+        "admin",
+        "doctor",
+        "pharmacist"
+      ],
+      "targetRoute": "/dashboard",
+      "riskLevel": "LOW",
+      "params": [],
+      "examples": [
+        "今天挂号多少人",
+        "当前门诊概览"
+      ]
+    },
+    {
+      "id": "user.query",
+      "domain": "identity",
+      "title": "查询用户账号",
+      "intent": "QUERY",
+      "description": "按用户名/姓名查询系统账号、角色与状态；仅管理员可用。",
+      "aliases": [
+        "查询用户",
+        "用户列表",
+        "账号列表",
+        "有哪些账号"
+      ],
+      "keywords": [
+        "用户",
+        "账号",
+        "角色",
+        "查询",
+        "列表"
+      ],
+      "requiredRoles": [
+        "admin"
+      ],
+      "targetRoute": "/settings",
+      "riskLevel": "LOW",
+      "params": [
+        {
+          "name": "keyword",
+          "label": "关键字",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "examples": [
+        "系统里有哪些账号"
+      ]
+    },
+    {
+      "id": "system.capabilities",
+      "domain": "system",
+      "title": "查看可用操作",
+      "intent": "QUERY",
+      "description": "列出当前登录角色可以交给 AI 执行的查询与操作清单。",
+      "aliases": [
+        "你能做什么",
+        "可以做什么",
+        "有哪些操作",
+        "我的权限",
+        "当前角色能做什么",
+        "帮助"
+      ],
+      "keywords": [
+        "你能",
+        "可以",
+        "做什么",
+        "操作",
+        "权限",
+        "功能",
+        "帮助"
+      ],
+      "requiredRoles": [
+        "admin",
+        "doctor",
+        "pharmacist"
+      ],
+      "targetRoute": "/dashboard",
+      "riskLevel": "LOW",
+      "params": [],
+      "examples": [
+        "你能做什么",
+        "当前角色可以做哪些操作"
+      ]
+    },
+    {
+      "id": "system.navigate",
+      "domain": "system",
+      "title": "打开业务页面",
+      "intent": "QUERY",
+      "description": "根据请求直接打开对应的业务页面；按当前登录角色校验页面访问权限。",
+      "aliases": [
+        "打开页面",
+        "跳转页面",
+        "前往页面",
+        "带我去",
+        "页面导航"
+      ],
+      "keywords": [
+        "打开",
+        "进入",
+        "跳转",
+        "前往",
+        "转到",
+        "带我去"
+      ],
+      "requiredRoles": [
+        "admin",
+        "doctor",
+        "pharmacist"
+      ],
+      "targetRoute": "/dashboard",
+      "riskLevel": "LOW",
+      "params": [],
+      "examples": [
+        "打开处方管理",
+        "带我去药房",
+        "进入患者管理页面"
+      ]
+    }
+  ]
+}

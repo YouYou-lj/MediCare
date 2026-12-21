@@ -1,0 +1,39 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.iml
+*.swp
+*~
+
+# Logs
+*.log
+logs/
+
+# Build output
+target/
+out/
+build/
+dist/
+medicare-web/dist/
+medicare-web/coverage/
+
+# Dependencies
+node_modules/
+
+# Local environment and secrets
+.env
+.env.local
+.env.*.local
+application-secret.yml
+medicare-server/application-secret.yml
+
+# Local Docker / runtime state
+.data/
+.cache/
+.tools/
+system-uploads/
+medicare-web/.auth/
+medicare-web/playwright-report/
+medicare-web/test-results/
